@@ -44,7 +44,8 @@ export DISCORD_WEBHOOK_URL="${DISCORD_WEBHOOK_URL:-}"
 # The single folder synced both ways (annotate PDFs on an iPad, get them back).
 export NTU_KB_LOCAL="${NTU_KB_LOCAL:-$HOME/Documents/03-ntu-kb}"
 
-# Where it lives on the remote, relative to RCLONE_BASE_PATH. Keep this distinct
+# Where it lives on the remote, relative to the remote root (NOT under
+# RCLONE_BASE_PATH -- you open this one by hand on the tablet). Keep it distinct
 # from the backup pipeline's `<name>` / `<name>_sync` targets so the two never
 # write to the same remote path.
 export NTU_KB_REMOTE_SUBPATH="${NTU_KB_REMOTE_SUBPATH:-03-ntu-kb-live}"

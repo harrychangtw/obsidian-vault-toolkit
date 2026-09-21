@@ -4,7 +4,7 @@
 # PDFs can be annotated on an iPad (Preview / PDF Expert, editing in place via
 # the Files app) and the marked-up files come back home.
 #
-#   ~/Documents/03-ntu-kb  <-->  gdrive:/00_archive/macbook-pro/03-ntu-kb-live
+#   ~/Documents/03-ntu-kb  <-->  gdrive:/03-ntu-kb-live
 #
 # This is deliberately NOT part of backup.sh. That script stays a one-way push
 # of Documents/Desktop/Downloads and is left untouched; it keeps mirroring
@@ -23,7 +23,7 @@
 #   ntu_kb_sync.sh                 normal two-way sync
 #   ntu_kb_sync.sh --dry-run       show what would change, touch nothing
 #   ntu_kb_sync.sh --resync        rebuild the baseline (see notes below)
-#   ntu_kb_sync.sh --ignore-dirty  sync even with uncommitted git changes
+#   ntu_kb_sync.sh --check-git     refuse to sync over uncommitted git changes
 #
 # Settings come from config.sh (see config.example.sh).
 
@@ -36,16 +36,19 @@ source "$REPO_ROOT/lib/config.sh"
 # --- Settings ----------------------------------------------------------------
 
 LOCAL_DIR="${NTU_KB_LOCAL:-$HOME/Documents/03-ntu-kb}"
+# Anchored at the remote root, not under RCLONE_BASE_PATH: the live copy is
+# opened by hand on the iPad, so it should not be buried in the backup tree.
 REMOTE_SUBPATH="${NTU_KB_REMOTE_SUBPATH:-03-ntu-kb-live}"
-REMOTE="${RCLONE_REMOTE}:${RCLONE_BASE_PATH}/${REMOTE_SUBPATH}"
+REMOTE="${RCLONE_REMOTE}:/${REMOTE_SUBPATH#/}"
 FILTER_FILE="${NTU_KB_FILTER:-$REPO_ROOT/rclone/ntu-kb.filter}"
 
 # Abort the run rather than propagate a mass deletion. This is a percentage of
 # the files on a side; a stray "delete the whole folder" on the iPad trips it.
 MAX_DELETE="${NTU_KB_MAX_DELETE:-10}"
 
-# Git repos to check for uncommitted work, relative to LOCAL_DIR. Both are real
-# repos with separate histories; 02-coursework is nested but not a submodule.
+# Git repos --check-git inspects for uncommitted work, relative to LOCAL_DIR.
+# Both are real repos with separate histories; 02-coursework is nested but not a
+# submodule.
 GIT_REPOS=("." "02-coursework")
 
 LOG_DIR="${NTU_KB_LOG_DIR:-$HOME/.local/state/obsidian-vault-toolkit/ntu-kb-sync}"
@@ -56,13 +59,16 @@ KEEP_LOGS=20
 
 DRY_RUN=0
 RESYNC=0
-IGNORE_DIRTY=0
+CHECK_GIT=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --dry-run)      DRY_RUN=1 ;;
     --resync)       RESYNC=1 ;;
-    --ignore-dirty) IGNORE_DIRTY=1 ;;
+    --check-git)    CHECK_GIT=1 ;;
+    # Accepted and ignored: the dirty check is opt-in now, so this is the
+    # default. Kept so an old alias or shell history entry still runs.
+    --ignore-dirty) ;;
     -h|--help)
       sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^#\{0,1\} \{0,1\}//'
       exit 0 ;;
@@ -149,12 +155,16 @@ preflight() {
   fi
 }
 
-# Uncommitted work in either repo means a sync could interleave iPad edits with
-# a half-finished commit. Only TRACKED changes count: untracked files are the
-# normal state here (new PDFs arrive all the time) and blocking on them would
-# make the script refuse to run almost every time.
+# Opt-in via --check-git. Uncommitted work in either repo means a sync could
+# interleave iPad edits with a half-finished commit -- but in practice the KB is
+# dirty most of the time, so refusing on that alone blocked far more good runs
+# than it saved bad ones. Conflicts are kept as .conflictN either way, so a run
+# over a dirty tree loses no bytes.
+#
+# Only TRACKED changes count: untracked files are the normal state here (new
+# PDFs arrive all the time) and blocking on them would never let the run start.
 check_git_clean() {
-  [ "$IGNORE_DIRTY" -eq 1 ] && return 0
+  [ "$CHECK_GIT" -eq 1 ] || return 0
   local rel repo dirty=()
   for rel in "${GIT_REPOS[@]}"; do
     repo="$LOCAL_DIR/$rel"
@@ -169,7 +179,7 @@ check_git_clean() {
       echo "--- $rel ---" >&2
       git -C "$LOCAL_DIR/$rel" status --short --untracked-files=no >&2
     done
-    echo "[ntu-kb] Commit or stash first, or re-run with --ignore-dirty." >&2
+    echo "[ntu-kb] Commit or stash first, or drop --check-git." >&2
     fail "Aborted: uncommitted git changes in ${dirty[*]}. Nothing was synced."
   fi
 }
@@ -246,7 +256,10 @@ CONFLICTS=$(count_matches 'New or changed in both paths')
 
 # A --resync does not plan queues, it just transfers, so it logs `Copied (new)`
 # with no direction. Count those instead of reporting a misleading 0 in / 0 out.
-TRANSFERRED=$(count_matches ': (Copied|Updated|Deleted)')
+# Under --dry-run nothing is copied at all and rclone logs `Skipped copy as
+# --dry-run is set` instead, so count that too -- otherwise a dry-run resync
+# claims "0 files, 0 deletions" for a run that would transfer plenty.
+TRANSFERRED=$(count_matches ': (Copied|Updated|Deleted|Skipped copy as --dry-run)')
 
 # Name the conflicted files: knowing *which* ones need a look is the whole value.
 CONFLICT_FILES="$(grep -E 'New or changed in both paths' "$LOG_FILE" 2>/dev/null \
@@ -261,7 +274,13 @@ if [ "$EXIT_CODE" -eq 0 ]; then
   if [ "$DRY_RUN" -eq 1 ]; then
     echo
     echo "[ntu-kb] DRY RUN — nothing was changed. Would have:"
-    echo "         ${DOWNLOADED} file(s) Drive → Mac, ${UPLOADED} file(s) Mac → Drive, ${DELETED} deletion(s)."
+    if [ "$RESYNC" -eq 1 ]; then
+      # A resync transfers without planning queues, so the directional counters
+      # are structurally 0 here and would read as "nothing to do".
+      echo "         rebuilt the baseline and transferred ${TRANSFERRED} file(s)."
+    else
+      echo "         ${DOWNLOADED} file(s) Drive → Mac, ${UPLOADED} file(s) Mac → Drive, ${DELETED} deletion(s)."
+    fi
     if [ -n "$PULLED_FILES" ]; then
       echo "         Incoming:"
       printf '%s\n' "$PULLED_FILES" | sed 's/^/           /'

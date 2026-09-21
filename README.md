@@ -120,7 +120,7 @@ another device back home. `rclone/ntu_kb_sync.sh` adds that missing direction
 for one folder only — the knowledge base — using `rclone bisync`:
 
 ```
-~/Documents/03-ntu-kb  <-->  <remote>:<base>/03-ntu-kb-live
+~/Documents/03-ntu-kb  <-->  <remote>:/03-ntu-kb-live
 ```
 
 The point is iPad annotation. Open that Drive folder in the Files app, mark up
@@ -134,6 +134,7 @@ folder — that is an architectural difference, not a setting.
 bash rclone/ntu_kb_sync.sh              # normal two-way sync
 bash rclone/ntu_kb_sync.sh --dry-run    # show what would change, touch nothing
 bash rclone/ntu_kb_sync.sh --resync     # rebuild the baseline (see below)
+bash rclone/ntu_kb_sync.sh --check-git  # refuse to run on uncommitted changes
 ```
 
 What it does and does not do:
@@ -149,10 +150,12 @@ What it does and does not do:
 - **It refuses rather than guesses.** If the stored baseline is missing or
   `ntu-kb.filter` changed, the run stops, notifies you, and tells you to
   `--resync`. Nothing is transferred in that state.
-- **It won't sync over a half-finished commit.** Uncommitted changes to
-  *tracked* files in `03-ntu-kb` or `02-coursework` abort the run; untracked
-  files are ignored, since new PDFs arrive all the time. Override with
-  `--ignore-dirty`.
+- **It syncs over a dirty git tree by default.** Pass `--check-git` and the run
+  aborts instead when `03-ntu-kb` or `02-coursework` has uncommitted changes to
+  *tracked* files. Untracked files never count, since new PDFs arrive all the
+  time. Off by default because the KB is dirty most of the time and a conflict
+  is kept as `.conflictN` either way, so a run over uncommitted work loses
+  nothing that a commit would have saved.
 - **`.git` is never synced.** Both directories are real repos and a
   conflict-renamed file inside `.git` would corrupt one.
 - Only one instance runs at a time; logs land in
