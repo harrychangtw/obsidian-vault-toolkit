@@ -56,7 +56,7 @@ raycast/
 3. **External tools** used when available (all optional, graceful fallbacks):
    - [`rclone`](https://rclone.org) — required for the backup pipeline; run
      `rclone config` once to create your remote.
-   - `tmux` — required for the parallel backup/restore panes.
+   - `tmux` — required for the archival session and the parallel backup/restore panes.
    - `exiftool` — better photo date extraction (falls back to file mtime).
    - `ffprobe` (ffmpeg) — drops voice memos shorter than 10s.
    - `terminal-notifier` — macOS desktop notifications.
@@ -87,9 +87,14 @@ Run the whole chain by hand, or via the Raycast script:
 
 ```bash
 bash obsidian/archival_process.sh
-python3 obsidian/index_authors.py
-python3 obsidian/keyword_backfill.py
 ```
+
+This starts a detached tmux session (`archival_session`) that runs the archival
+and then `reminders_backfill.py`, `index_authors.py` and `keyword_backfill.py`,
+sending a notification when it starts and finishes. Watch it with
+`tmux attach -t archival_session`. The session closes itself on success and
+stays open if any step fails, so you can read the log. Running the command again
+while a session is live kills that session.
 
 > The journal template uses specific section headers (e.g. `# ✅ Things you've
 > done`, `### 🗣️ Voice Memos`, `# 📷 Moments`). If you change the template,

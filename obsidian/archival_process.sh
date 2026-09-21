@@ -8,12 +8,62 @@
 #          (recordings shorter than 10s are discarded).
 # Stage 3: create/update the matching daily-journal note for each date, embedding
 #          the day's photos ("Moments") and voice memos, preserving any captions.
+# Then:    run the reminders / author / keyword backfills over the updated notes.
+#
+# Invoked normally, the script re-launches itself inside a detached tmux session
+# (attach with `tmux attach -t archival_session`) and returns immediately. The
+# session closes itself on success and stays open on failure so the log can be
+# read. Triggering it while a session is running kills that session instead.
 #
 # Settings come from config.sh (see config.example.sh).
 
 set -uo pipefail
 
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/config.sh"
+
+SESSION="archival_session"
+TMUX_CMD="tmux -f /dev/null"
+SCRIPT_PATH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
+REPO_ROOT="$(cd "$(dirname "$SCRIPT_PATH")/.." && pwd)"
+FOLLOW_UP_SCRIPTS=(reminders_backfill.py index_authors.py keyword_backfill.py)
+
+# Function to send discord notifications (no-op if webhook unset)
+send_discord_notification() {
+    [ -z "${DISCORD_WEBHOOK_URL:-}" ] && return 0
+    local payload="$1"
+    curl -H "Content-Type: application/json" -X POST -d "$payload" "$DISCORD_WEBHOOK_URL" >/dev/null 2>&1
+}
+
+notify() {
+    local message="$1"
+    command -v terminal-notifier >/dev/null 2>&1 && \
+        terminal-notifier -message "$message" -title "Photo & Memo Archival" -group "obsidian-archival"
+    send_discord_notification "$(printf '{"content": "%s"}' "$message")"
+}
+
+# --- tmux launcher ---
+# Unless we are the job already running inside the session, start that session
+# and return. A second trigger while it runs aborts it (same as backup.sh).
+if [ "${1:-}" != "--in-session" ]; then
+    if ! command -v tmux >/dev/null 2>&1; then
+        echo "[archival] tmux is not installed or not on PATH." >&2
+        exit 1
+    fi
+
+    if $TMUX_CMD has-session -t "$SESSION" 2>/dev/null; then
+        echo "Session $SESSION already exists. Killing it."
+        $TMUX_CMD kill-session -t "$SESSION"
+        notify "⛔ Previous archival session terminated."
+        exit 0
+    fi
+
+    # Pass the command as argv (not a shell string) so the pane runs bash
+    # directly rather than through the user's zsh.
+    $TMUX_CMD new-session -d -s "$SESSION" bash "$SCRIPT_PATH" --in-session
+    notify "🔄 Photo & memo archival in progress..."
+    echo "Archival running in tmux session '$SESSION' (tmux attach -t $SESSION)."
+    exit 0
+fi
 
 # Flush macOS Voice Memos to disk by launching then quitting the app.
 APP_BUNDLE_ID="com.apple.VoiceMemos"
@@ -634,5 +684,36 @@ main() {
     print_status "Archival Process Complete!"
 }
 
-# Run the main function
-main
+# Run archival, then the backfills over the updated notes; report the outcome,
+# then close the session (or keep it open for inspection if anything failed).
+run_session() {
+    local start_time=$(date +%s)
+    local failed=()
+
+    ( main ) || failed+=("archival_process.sh")
+
+    local script
+    for script in "${FOLLOW_UP_SCRIPTS[@]}"; do
+        echo -e "\n${BLUE}Running ${script}${NC}"
+        echo "-------------------------------"
+        python3 "$REPO_ROOT/obsidian/$script" || failed+=("$script")
+    done
+
+    local duration=$(( $(date +%s) - start_time ))
+    local finished_at=$(date "+%Y-%m-%d %H:%M:%S")
+
+    if [ ${#failed[@]} -eq 0 ]; then
+        notify "✅ Archival completed at ${finished_at} (${duration}s)"
+        sleep 1
+        $TMUX_CMD kill-session -t "$SESSION" 2>/dev/null || true
+        return 0
+    fi
+
+    notify "⚠️ Archival finished with errors in: ${failed[*]} (tmux attach -t ${SESSION})"
+    echo
+    print_error "Failed step(s): ${failed[*]}"
+    print_warning "Session left open for inspection. Exit this shell to close it."
+    exec "${SHELL:-/bin/zsh}"
+}
+
+run_session
