@@ -42,7 +42,7 @@ export DISCORD_WEBHOOK_URL="${DISCORD_WEBHOOK_URL:-}"
 # this one is bidirectional, so deletions propagate. Read the README section.
 
 # The single folder synced both ways (annotate PDFs on an iPad, get them back).
-export NTU_KB_LOCAL="${NTU_KB_LOCAL:-$HOME/Documents/03-ntu-kb}"
+export NTU_KB_LOCAL="${NTU_KB_LOCAL:-$HOME/Documents/02-school/ntu-kb}"
 
 # Where it lives on the remote, relative to the remote root (NOT under
 # RCLONE_BASE_PATH -- you open this one by hand on the tablet). Keep it distinct

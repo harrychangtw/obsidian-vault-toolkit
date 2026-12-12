@@ -4,7 +4,7 @@
 # PDFs can be annotated on an iPad (Preview / PDF Expert, editing in place via
 # the Files app) and the marked-up files come back home.
 #
-#   ~/Documents/03-ntu-kb  <-->  gdrive:/03-ntu-kb-live
+#   ~/Documents/02-school/ntu-kb  <-->  gdrive:/03-ntu-kb-live
 #
 # This is deliberately NOT part of backup.sh. That script stays a one-way push
 # of Documents/Desktop/Downloads and is left untouched; it keeps mirroring
@@ -35,7 +35,7 @@ source "$REPO_ROOT/lib/config.sh"
 
 # --- Settings ----------------------------------------------------------------
 
-LOCAL_DIR="${NTU_KB_LOCAL:-$HOME/Documents/03-ntu-kb}"
+LOCAL_DIR="${NTU_KB_LOCAL:-$HOME/Documents/02-school/ntu-kb}"
 # Anchored at the remote root, not under RCLONE_BASE_PATH: the live copy is
 # opened by hand on the iPad, so it should not be buried in the backup tree.
 REMOTE_SUBPATH="${NTU_KB_REMOTE_SUBPATH:-03-ntu-kb-live}"

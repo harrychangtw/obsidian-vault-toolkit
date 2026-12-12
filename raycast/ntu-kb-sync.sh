@@ -9,7 +9,7 @@
 # @raycast.icon 📓
 
 # Documentation:
-# @raycast.description Two-way sync of ~/Documents/03-ntu-kb with Drive so iPad PDF annotations come home.
+# @raycast.description Two-way sync of ~/Documents/02-school/ntu-kb with Drive so iPad PDF annotations come home.
 
 # Deliberately no --resync entry point here: rebuilding the bisync baseline is
 # the one operation that can lose an iPad edit, and it should not be a
